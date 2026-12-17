@@ -756,7 +756,7 @@ if (MAPBOX_TOKEN.startsWith('PASTE_')) {
 const OVERLAYS = {
   bws:    {label:'🗺 BWS Zone Map',     layers:['bws-layer']},
   sat:    {label:'🛰 Satellite View',   layers:['sat-layer']},
-  topo:   {label:'⛰ Topo / Elevation', layers:['topo-hillshade','topo-contours']},
+  topo:   {label:'⛰ Topo / Elevation', layers:['topo-raster']},
   trails: {label:'🥾 Hiking Trails',    layers:['trails-circle']}
 };
 const overlayState = {bws:false, sat:false, topo:false, trails:false};
@@ -800,16 +800,15 @@ map.on('load',()=>{
   // Keep place names/labels on top of the overlays
   const firstSymbol = (map.getStyle().layers.find(l=>l.type==='symbol')||{}).id;
 
-  map.addSource('sat-src',{type:'raster',url:'mapbox://mapbox.satellite',tileSize:256});
+  // Raster tiles come from Mapbox's Styles API: the direct raster/elevation tile endpoints
+  // answered 429 (Too Many Requests) for this usage-limited account, but these work.
+  const tok = '?access_token=' + MAPBOX_TOKEN;
+  map.addSource('sat-src',{type:'raster',tiles:['https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}'+tok],tileSize:512,maxzoom:22,attribution:'© Mapbox © Maxar'});
   map.addLayer({id:'sat-layer',type:'raster',source:'sat-src',layout:{visibility:'none'},paint:{'raster-opacity':0.8}},firstSymbol);
 
-  map.addSource('dem-src',{type:'raster-dem',url:'mapbox://mapbox.mapbox-terrain-dem-v1',tileSize:512,maxzoom:14});
-  map.addLayer({id:'topo-hillshade',type:'hillshade',source:'dem-src',layout:{visibility:'none'},paint:{'hillshade-exaggeration':0.5}},firstSymbol);
-
-  map.addSource('contour-src',{type:'vector',url:'mapbox://mapbox.mapbox-terrain-v2'});
-  map.addLayer({id:'topo-contours',type:'line',source:'contour-src','source-layer':'contour',minzoom:11,
-    layout:{visibility:'none'},
-    paint:{'line-color':'#8d6e63','line-opacity':0.6,'line-width':['interpolate',['linear'],['zoom'],11,0.4,15,1]}},firstSymbol);
+  // Topo / elevation: Mapbox Outdoors style (contours + hillshade + trails) drawn as a raster overlay
+  map.addSource('topo-src',{type:'raster',tiles:['https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/512/{z}/{x}/{y}'+tok],tileSize:512,maxzoom:22});
+  map.addLayer({id:'topo-raster',type:'raster',source:'topo-src',layout:{visibility:'none'},paint:{'raster-opacity':0.8}},firstSymbol);
 
   map.addSource('bws-src',{type:'image',url:BWS_IMG_REMOTE,coordinates:BWS_COORDS});
   map.addLayer({id:'bws-layer',type:'raster',source:'bws-src',layout:{visibility:'none'},paint:{'raster-opacity':0.55,'raster-fade-duration':0}},firstSymbol);
