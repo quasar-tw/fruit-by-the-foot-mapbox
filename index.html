@@ -158,7 +158,7 @@ body{font-family:'Nunito Sans',sans-serif;background:var(--sand);color:var(--lav
 
 #import-input,#photo-input{display:none;}
 
-.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--jungle);color:#fff;padding:10px 24px;border-radius:10px;font-size:13px;font-weight:600;z-index:3000;transition:transform .35s cubic-bezier(.4,0,.2,1);box-shadow:0 6px 24px var(--shadow);white-space:nowrap;}
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--jungle);color:#fff;padding:10px 24px;border-radius:10px;font-size:13px;font-weight:600;z-index:3000;transition:transform .35s cubic-bezier(.4,0,.2,1);box-shadow:0 6px 24px var(--shadow);max-width:90vw;text-align:center;}
 .toast.show{transform:translateX(-50%) translateY(0);}
 
 .empty{text-align:center;padding:36px 18px;color:var(--bark);}
@@ -198,6 +198,14 @@ body{font-family:'Nunito Sans',sans-serif;background:var(--sand);color:var(--lav
 #login-btn:hover{background:var(--jungle);}
 #login-btn:disabled{opacity:.6;cursor:wait;}
 #login-error{font-size:12px;color:var(--guava);text-align:center;margin-top:10px;min-height:16px;}
+#login-error.ok{color:var(--canopy);font-weight:600;}
+.login-links{display:flex;justify-content:space-between;gap:10px;margin-top:14px;font-size:12px;}
+.login-links button{background:none;border:none;color:var(--canopy);font-family:'Nunito Sans',sans-serif;font-size:12px;font-weight:700;cursor:pointer;padding:2px 0;text-decoration:underline;}
+.login-links button:hover{color:var(--jungle);}
+.login-note{font-size:11px;color:var(--bark);text-align:center;margin-top:12px;line-height:1.45;}
+.login-note a{color:var(--canopy);}
+.login-card .fd.hidden{display:none;}
+.login-links.hidden,.login-note.hidden{display:none;}
 .login-loading{text-align:center;color:#fff;font-family:'Playfair Display',serif;font-size:18px;}
 
 /* ─── Logout Button ─── */
@@ -222,11 +230,15 @@ body{font-family:'Nunito Sans',sans-serif;background:var(--sand);color:var(--lav
 <div id="login-overlay">
   <div class="login-card">
     <h1>🌿 Tom's Fruit by the Foot</h1>
-    <div class="login-sub">Sign In</div>
-    <div class="fd"><label>Email</label><input type="email" id="login-email" autocomplete="username" placeholder="you@example.com"></div>
-    <div class="fd"><label>Password</label><input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••"></div>
+    <div class="login-sub" id="login-sub">Sign In</div>
+    <div class="fd" id="fd-email"><label>Email</label><input type="email" id="login-email" autocomplete="username" placeholder="you@example.com"></div>
+    <div class="fd" id="fd-pass"><label id="login-pass-label">Password</label><input type="password" id="login-password" autocomplete="current-password" placeholder="••••••••"></div>
+    <div class="fd hidden" id="fd-pass2"><label>Confirm password</label><input type="password" id="login-password2" autocomplete="new-password" placeholder="••••••••"></div>
+    <div class="login-note hidden" id="login-hint" style="margin:-4px 0 6px;">At least 10 characters. Longer is better, and a few random words works well. No symbols required.</div>
     <button id="login-btn">Sign In</button>
     <div id="login-error"></div>
+    <div class="login-links" id="login-links"></div>
+    <div class="login-note hidden" id="login-note"></div>
     <div id="sync-indicator"></div>
   </div>
 </div>
@@ -742,6 +754,48 @@ const map = new mapboxgl.Map({
   zoom:10
 });
 map.addControl(new mapboxgl.NavigationControl({showCompass:false}),'top-right');
+
+// ── GPS: locate-me control + "Add spot here" ──
+const geolocate = new mapboxgl.GeolocateControl({
+  positionOptions:{enableHighAccuracy:true},
+  trackUserLocation:true,
+  showUserHeading:true
+});
+map.addControl(geolocate,'top-right');
+
+class AddHereControl {
+  onAdd(){
+    this._c=document.createElement('div');
+    this._c.className='mapboxgl-ctrl mapboxgl-ctrl-group';
+    const b=document.createElement('button');
+    b.type='button';b.id='btn-add-here';
+    b.title='Add a spot where I am standing';
+    b.setAttribute('aria-label','Add a spot where I am standing');
+    b.style.cssText='font-size:16px;line-height:29px;';
+    b.textContent='📍';
+    b.addEventListener('click',addSpotHere);
+    this._c.appendChild(b);
+    return this._c;
+  }
+  onRemove(){this._c.remove();}
+}
+map.addControl(new AddHereControl(),'top-right');
+
+function addSpotHere(){
+  if(!navigator.geolocation){toast('⚠️ Location is not supported on this device');return;}
+  toast('Finding your location…');
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const {latitude:lat,longitude:lng,accuracy}=pos.coords;
+    map.flyTo({center:[lng,lat],zoom:Math.max(map.getZoom(),16)});
+    openModal(null,lat,lng);
+    if(accuracy>50) toast('⚠️ GPS accuracy is only ±'+Math.round(accuracy)+' m — adjust the location if needed');
+  },err=>{
+    const msg=err.code===1?'Location permission denied — allow it in your browser settings'
+      :err.code===3?'Location timed out — try again with a clearer view of the sky'
+      :'Could not get your location';
+    toast('⚠️ '+msg);
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+}
 
 if (MAPBOX_TOKEN.startsWith('PASTE_')) {
   const b = document.createElement('div');
@@ -1523,21 +1577,173 @@ const loginErr = document.getElementById('login-error');
 const loginEmail = document.getElementById('login-email');
 const loginPass = document.getElementById('login-password');
 
+// ── Auth screen: sign in / create account / forgot password / set new password ──
+const PRIVACY_URL = '';   // set when the privacy policy page exists
+const TERMS_URL   = '';   // set when the terms page exists
+const MIN_PASSWORD = 10;
+const COMMON_PASSWORDS = ['password','password1','password12','password123','passw0rd123','1234567890','12345678910','123456789012','qwertyuiop','qwerty1234','qwerty12345','iloveyou123','letmein1234','welcome123','welcome1234','admin12345','abcdefghij','abcd123456','1q2w3e4r5t','0123456789','1111111111','0000000000','aloha12345','hawaii12345','honolulu123','foraging123','mangotree12'];
+const loginSub = document.getElementById('login-sub');
+const loginPass2 = document.getElementById('login-password2');
+const loginLinks = document.getElementById('login-links');
+const loginNote = document.getElementById('login-note');
+const loginHint = document.getElementById('login-hint');
+const fdEmail = document.getElementById('fd-email');
+const fdPass = document.getElementById('fd-pass');
+const fdPass2 = document.getElementById('fd-pass2');
+const loginPassLabel = document.getElementById('login-pass-label');
+
+let authMode = 'signin';   // signin | signup | forgot | recovery | sent
+let sentKind = 'signup';   // what the "sent" screen is about: signup | reset
+let pendingEmail = '';     // address the last email went to
+let resendTimer = null;
+const MODE_UI = {
+  signin:   { sub:'Sign In',           btn:'Sign In',           email:true,  pass:true,  pass2:false, label:'Password',     ac:'current-password' },
+  signup:   { sub:'Create Account',    btn:'Create Account',    email:true,  pass:true,  pass2:true,  label:'Password',     ac:'new-password' },
+  forgot:   { sub:'Reset Password',    btn:'Send Reset Link',   email:true,  pass:false, pass2:false, label:'Password',     ac:'current-password' },
+  recovery: { sub:'Choose New Password', btn:'Save New Password', email:false, pass:true,  pass2:true,  label:'New password', ac:'new-password' },
+};
+
+function linkBtn(text, mode){
+  const b=document.createElement('button');
+  b.type='button'; b.textContent=text;
+  b.addEventListener('click',()=>setAuthMode(mode));
+  return b;
+}
+
+function resendBtn(){
+  const b=document.createElement('button');
+  b.type='button'; b.id='resend-btn'; b.textContent='Resend email';
+  b.addEventListener('click',()=>resendEmail(b));
+  return b;
+}
+
+async function resendEmail(btn){
+  if (!pendingEmail) { loginErr.textContent='Go back and enter your email again'; loginErr.classList.remove('ok'); return; }
+  btn.disabled = true;
+  let error = null;
+  if (sentKind==='signup') ({ error } = await sb.auth.resend({ type:'signup', email:pendingEmail, options:{ emailRedirectTo: authRedirectUrl() } }));
+  else ({ error } = await sb.auth.resetPasswordForEmail(pendingEmail, { redirectTo: authRedirectUrl() }));
+  if (error) {
+    loginErr.textContent = error.message; loginErr.classList.remove('ok'); btn.disabled = false; return;
+  }
+  loginErr.textContent = 'Sent again. It can take a minute; check spam too.'; loginErr.classList.add('ok');
+  let left = 60; btn.textContent = `Resend in ${left}s`;
+  resendTimer = setInterval(()=>{
+    left--;
+    if (left<=0) { clearInterval(resendTimer); resendTimer=null; btn.disabled=false; btn.textContent='Resend email'; }
+    else btn.textContent = `Resend in ${left}s`;
+  },1000);
+}
+
+function setAuthMode(mode, msg, ok){
+  authMode = mode;
+  if (resendTimer) { clearInterval(resendTimer); resendTimer = null; }
+  const ui = MODE_UI[mode] || MODE_UI.signin;
+  loginSub.textContent = ui.sub;
+  loginBtn.textContent = ui.btn;
+  loginBtn.style.display = (mode==='sent') ? 'none' : '';
+  fdEmail.classList.toggle('hidden', !ui.email);
+  fdPass.classList.toggle('hidden', !ui.pass);
+  fdPass2.classList.toggle('hidden', !ui.pass2);
+  loginHint.classList.toggle('hidden', !ui.pass2);
+  loginPassLabel.textContent = ui.label;
+  loginPass.autocomplete = ui.ac;
+  loginPass.value=''; loginPass2.value='';
+  loginErr.textContent = msg || '';
+  loginErr.classList.toggle('ok', !!ok);
+  loginLinks.replaceChildren();
+  if (mode==='signin'){ loginLinks.append(linkBtn('Create account','signup'), linkBtn('Forgot password?','forgot')); }
+  else if (mode==='sent'){ loginLinks.append(resendBtn(), linkBtn('← Back to sign in','signin')); }
+  else if (mode==='signup' || mode==='forgot'){ loginLinks.append(linkBtn('← Back to sign in','signin')); }
+  loginLinks.classList.toggle('hidden', mode==='recovery');
+  // Terms note only on sign-up
+  loginNote.replaceChildren();
+  if (mode==='signup'){
+    loginNote.append('By creating an account you agree to the ');
+    const mk=(t,u)=>{ if(!u) return document.createTextNode(t); const a=document.createElement('a'); a.href=u; a.target='_blank'; a.rel='noopener'; a.textContent=t; return a; };
+    loginNote.append(mk('Terms',TERMS_URL),' and ',mk('Privacy Policy',PRIVACY_URL),'.');
+  }
+  loginNote.classList.toggle('hidden', mode!=='signup');
+  setTimeout(()=>{ (ui.email?loginEmail:loginPass).focus(); }, 50);
+}
+
+function authRedirectUrl(){ return location.origin + location.pathname; }
+
+function checkNewPassword(){
+  const pw = loginPass.value;
+  if (pw.length < MIN_PASSWORD) return `Password must be at least ${MIN_PASSWORD} characters`;
+  const lower = pw.toLowerCase();
+  const local = loginEmail.value.trim().toLowerCase().split('@')[0];
+  if (COMMON_PASSWORDS.includes(lower) || /^(.)\1+$/.test(pw) || (local && lower.includes(local) && local.length>=4)) return 'That password is too easy to guess. Try something longer or more unique';
+  if (pw !== loginPass2.value) return 'Passwords do not match';
+  return '';
+}
+
 async function attemptLogin(){
-  loginErr.textContent='';
+  loginErr.textContent=''; loginErr.classList.remove('ok');
   const email = loginEmail.value.trim();
   const password = loginPass.value;
-  if (!email || !password) { loginErr.textContent='Email and password required'; return; }
-  loginBtn.disabled=true;loginBtn.textContent='Signing in…';
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  loginBtn.disabled=false;loginBtn.textContent='Sign In';
-  if (error) { loginErr.textContent = error.message; return; }
-  await onLoginSuccess(data.user);
+  const idle = ()=>{ loginBtn.disabled=false; loginBtn.textContent=(MODE_UI[authMode]||MODE_UI.signin).btn; };
+
+  if (authMode==='signin'){
+    if (!email || !password) { loginErr.textContent='Email and password required'; return; }
+    loginBtn.disabled=true; loginBtn.textContent='Signing in…';
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    idle();
+    if (error) {
+      if (error.code==='email_not_confirmed' || /not confirmed/i.test(error.message||'')) {
+        pendingEmail = email; sentKind = 'signup';
+        setAuthMode('sent', "Your email isn't confirmed yet. Open the confirmation email we sent, or resend it below.", false);
+        return;
+      }
+      loginErr.textContent = error.message; return;
+    }
+    await onLoginSuccess(data.user);
+
+  } else if (authMode==='signup'){
+    if (!email) { loginErr.textContent='Email required'; return; }
+    const bad = checkNewPassword(); if (bad){ loginErr.textContent=bad; return; }
+    loginBtn.disabled=true; loginBtn.textContent='Creating account…';
+    const { data, error } = await sb.auth.signUp({ email, password, options:{ emailRedirectTo: authRedirectUrl() } });
+    idle();
+    if (error) { loginErr.textContent = error.message; return; }
+    if (data.session) { await onLoginSuccess(data.user); return; }   // email confirmation turned off
+    pendingEmail = email; sentKind = 'signup';
+    setAuthMode('sent','Check your email to confirm your account, then sign in. (It may take a minute; check spam.)',true);
+
+  } else if (authMode==='forgot'){
+    if (!email) { loginErr.textContent='Enter your email'; return; }
+    loginBtn.disabled=true; loginBtn.textContent='Sending…';
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl() });
+    idle();
+    if (error) { loginErr.textContent = error.message; return; }
+    pendingEmail = email; sentKind = 'reset';
+    setAuthMode('sent','If an account exists for that email, a reset link is on its way.',true);
+
+  } else if (authMode==='recovery'){
+    const bad = checkNewPassword(); if (bad){ loginErr.textContent=bad; return; }
+    loginBtn.disabled=true; loginBtn.textContent='Saving…';
+    const { data, error } = await sb.auth.updateUser({ password });
+    idle();
+    if (error) { loginErr.textContent = error.message; return; }
+    recoveryPending = false;
+    toast('✅ Password updated');
+    await onLoginSuccess(data.user);
+  }
 }
 
 loginBtn.addEventListener('click', attemptLogin);
-loginEmail.addEventListener('keydown', e => { if (e.key==='Enter') loginPass.focus(); });
-loginPass.addEventListener('keydown', e => { if (e.key==='Enter') attemptLogin(); });
+loginEmail.addEventListener('keydown', e => { if (e.key==='Enter'){ if (authMode==='forgot') attemptLogin(); else loginPass.focus(); } });
+loginPass.addEventListener('keydown', e => { if (e.key==='Enter'){ if (authMode==='signup'||authMode==='recovery') loginPass2.focus(); else attemptLogin(); } });
+loginPass2.addEventListener('keydown', e => { if (e.key==='Enter') attemptLogin(); });
+
+// Links from emails (confirm / reset) land here with a token in the URL hash
+const HASH = new URLSearchParams(location.hash.replace(/^#/,''));
+let recoveryPending = HASH.get('type') === 'recovery';
+const LINK_ERROR = HASH.get('error_description');
+const LINK_CONFIRMED = HASH.get('type') === 'signup' || HASH.get('type') === 'email_change';
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+sb.auth.onAuthStateChange((event)=>{ if (event==='PASSWORD_RECOVERY') { recoveryPending = true; setAuthMode('recovery'); loginOverlay.classList.remove('hidden'); } });
 
 document.getElementById('btn-logout').addEventListener('click', async ()=>{
   if (!confirm('Sign out?')) return;
@@ -1620,11 +1826,15 @@ async function offerLegacyMigration(){
 (async ()=>{
   try {
     const { data: { session } } = await sb.auth.getSession();
-    if (session) {
+    if (recoveryPending && session) {
+      loginOverlay.classList.remove('hidden');
+      setAuthMode('recovery');
+    } else if (session) {
       await onLoginSuccess(session.user);
+      if (LINK_CONFIRMED) toast('✅ Email confirmed — welcome!');
     } else {
       loginOverlay.classList.remove('hidden');
-      setTimeout(()=>loginEmail.focus(), 200);
+      setAuthMode('signin', LINK_ERROR ? LINK_ERROR.replace(/\+/g,' ') + ' — request a new link.' : '', false);
     }
   } catch (e) {
     console.error('Auth init failed:', e);
