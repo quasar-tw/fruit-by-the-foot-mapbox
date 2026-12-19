@@ -1746,9 +1746,11 @@ if (location.hash) history.replaceState(null, '', location.pathname + location.s
 sb.auth.onAuthStateChange((event)=>{ if (event==='PASSWORD_RECOVERY') { recoveryPending = true; setAuthMode('recovery'); loginOverlay.classList.remove('hidden'); } });
 
 document.getElementById('btn-logout').addEventListener('click', async ()=>{
-  if (!confirm('Sign out?')) return;
-  await sb.auth.signOut();
-  location.reload();
+  const b=document.getElementById('btn-logout'); b.disabled=true; b.textContent='…';
+  try { await sb.auth.signOut({scope:'local'}); } catch(e) { console.warn('signOut', e); }
+  // Make sure no saved session survives, then reload to the sign-in screen
+  try { Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); } catch(e){}
+  location.replace(location.pathname);
 });
 
 async function onLoginSuccess(user){
