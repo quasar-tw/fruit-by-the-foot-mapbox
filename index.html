@@ -30,7 +30,7 @@ body{font-family:'Nunito Sans',sans-serif;background:var(--sand);color:var(--lav
 #toggle-sb:hover{background:var(--canopy);}
 
 .sb-header{padding:20px 22px 14px;background:linear-gradient(145deg,var(--jungle),var(--canopy) 70%,var(--fern));color:#fff;position:relative;overflow:hidden;}
-.sb-header::after{content:'';position:absolute;top:-30px;right:-30px;width:100px;height:100px;border-radius:50%;background:rgba(255,255,255,.05);}
+.sb-header::after{content:'';position:absolute;top:-30px;right:-30px;width:100px;height:100px;border-radius:50%;background:rgba(255,255,255,.05);pointer-events:none;z-index:0;}
 .sb-header h1{font-family:'Playfair Display',serif;font-weight:800;font-size:21px;letter-spacing:.3px;margin-bottom:2px;}
 .sb-header p{font-size:11px;opacity:.6;font-weight:600;letter-spacing:.6px;text-transform:uppercase;}
 
@@ -209,7 +209,7 @@ body{font-family:'Nunito Sans',sans-serif;background:var(--sand);color:var(--lav
 .login-loading{text-align:center;color:#fff;font-family:'Playfair Display',serif;font-size:18px;}
 
 /* ─── Logout Button ─── */
-#btn-logout{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.15);color:#fff;border:none;border-radius:6px;padding:4px 10px;font-family:'Nunito Sans',sans-serif;font-size:10px;font-weight:700;letter-spacing:.5px;cursor:pointer;text-transform:uppercase;}
+#btn-logout{position:absolute;z-index:5;top:12px;right:12px;min-height:32px;min-width:64px;background:rgba(255,255,255,.15);color:#fff;border:none;border-radius:6px;padding:8px 14px;font-family:'Nunito Sans',sans-serif;font-size:11px;font-weight:700;letter-spacing:.5px;cursor:pointer;text-transform:uppercase;}
 #btn-logout:hover{background:rgba(255,255,255,.28);}
 
 /* Sync indicator */
